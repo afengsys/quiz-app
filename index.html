@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f2f6fd" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b1119" media="(prefers-color-scheme: dark)" />
+  <title>刷题 · 军文考试题库</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+  <div class="app" id="app">
+    <main class="screen" id="screen" aria-live="polite"></main>
+    <footer class="foot">
+      <span id="foot-meta">题库加载中…</span>
+      <span class="foot-sep">·</span>
+      <button class="link" id="foot-display" type="button">Aa 显示</button>
+      <span class="foot-sep">·</span>
+      <button class="link" id="foot-reset" type="button">清除本地记录</button>
+    </footer>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
