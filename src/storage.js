@@ -396,11 +396,16 @@ function mergeState(local, incoming) {
     wrong[id] = { at, times: Math.max(prev.times ?? 0, v.times ?? 0) };
   }
 
+  // wb / daily 是「累计计数」，两份快照里常常是同一份数据的副本（云同步来回推），
+  // 相加会翻倍；取两边较大的值，既能接住另一台设备新刷的，又不会把同一份重复累加。
   const wb = {};
   for (const map of [incoming.wb ?? {}, local.wb ?? {}]) {
     for (const [id, v] of Object.entries(map)) {
       const cur = wb[id] ?? { in: 0, out: 0 };
-      wb[id] = { in: (cur.in ?? 0) + (v.in ?? 0), out: (cur.out ?? 0) + (v.out ?? 0) };
+      wb[id] = {
+        in: Math.max(cur.in ?? 0, v.in ?? 0),
+        out: Math.max(cur.out ?? 0, v.out ?? 0),
+      };
     }
   }
 
@@ -409,8 +414,8 @@ function mergeState(local, incoming) {
     for (const [date, v] of Object.entries(map)) {
       const cur = daily[date] ?? { answered: 0, correct: 0 };
       daily[date] = {
-        answered: (cur.answered ?? 0) + (v.answered ?? 0),
-        correct: (cur.correct ?? 0) + (v.correct ?? 0),
+        answered: Math.max(cur.answered ?? 0, v.answered ?? 0),
+        correct: Math.max(cur.correct ?? 0, v.correct ?? 0),
       };
     }
   }
