@@ -1,4 +1,4 @@
-const CACHE = 'quiz-v7';
+const CACHE = 'quiz-v8';
 
 // questions.json 有 3.7MB，不预缓存；第一次联网打开时会由 fetch 事件自动存进缓存
 const ASSETS = [
@@ -10,6 +10,7 @@ const ASSETS = [
   'src/data-loader.js',
   'src/quiz-engine.js',
   'src/storage.js',
+  'src/sync.js',
   'src/ui/dom.js',
   'src/ui/home-view.js',
   'src/ui/outline-view.js',
