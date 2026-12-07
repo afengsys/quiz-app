@@ -1,6 +1,6 @@
 /** 做题模式的设置页：先勾科目，再定题型/题量，最后确认开始。 */
 
-import { resolveWrongIds, wrongStatMap } from '../storage.js';
+import { resolveWrongIds, wrongStatMap, favIds, folderIds, listFolders } from '../storage.js';
 import { el } from './dom.js';
 
 const POOLS = [
@@ -8,6 +8,7 @@ const POOLS = [
   { id: 'single', label: '只做单选' },
   { id: 'multiple', label: '只做多选' },
   { id: 'wrong', label: '错题本' },
+  { id: 'fav', label: '收藏本' },
 ];
 
 /** 按「进错题本的次数」再筛一层，用来重做反复错的题 */
@@ -56,19 +57,52 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
     shuffleQuestions: true,
     showWb: !!state?.settings?.showWb,
     shuffleOptions: false,
+    // 题号区间（只有单选一个科目时可用）
+    from: '',
+    to: '',
+    // 收藏本里再按夹子筛（空 = 全部收藏）
+    folder: '',
   };
+
+  /** 题号区间是否可用：只勾了一个科目才放开 */
+  function rangeActive() {
+    return selected.size === 1;
+  }
+
+  function rangeOf() {
+    if (!rangeActive()) return null;
+    const from = Math.floor(Number(config.from));
+    const to = Math.floor(Number(config.to));
+    const hasFrom = Number.isFinite(from) && from > 0;
+    const hasTo = Number.isFinite(to) && to > 0;
+    if (!hasFrom && !hasTo) return null;
+    return { from: hasFrom ? from : null, to: hasTo ? to : null };
+  }
 
   /** 当前选中的科目里、符合题型范围的题 */
   function candidates() {
-    const base = questions.filter((q) => selected.has(q.subject));
-    if (config.pool === 'single') return base.filter((q) => q.type === 'single');
-    if (config.pool === 'multiple') return base.filter((q) => q.type === 'multiple');
-    if (config.pool === 'wrong') {
-      return base.filter((q) => {
+    let base = questions.filter((q) => selected.has(q.subject));
+    if (config.pool === 'fav') {
+      const fav = favIds(state);
+      base = base.filter((q) => fav.has(q.id));
+      if (config.folder) {
+        const inside = folderIds(config.folder, state);
+        base = base.filter((q) => inside.has(q.id));
+      }
+    } else if (config.pool === 'single') {
+      base = base.filter((q) => q.type === 'single');
+    } else if (config.pool === 'multiple') {
+      base = base.filter((q) => q.type === 'multiple');
+    } else if (config.pool === 'wrong') {
+      base = base.filter((q) => {
         if (!wrongIds.has(q.id)) return false;
         const times = wbStats[q.id]?.in ?? 1;
         return inBand(times, config.wbBand);
       });
+    }
+    const range = rangeOf();
+    if (range) {
+      base = base.filter((q) => (range.from == null || q.no >= range.from) && (range.to == null || q.no <= range.to));
     }
     return base;
   }
@@ -90,7 +124,14 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
     if (selected.size === 0) return;
     const pool = candidates().length;
     if (pool === 0) return;
-    onStart?.({ ...config, subjects: [...selected], limit: effectiveLimit(pool) });
+    const range = rangeOf();
+    onStart?.({
+      ...config,
+      subjects: [...selected],
+      limit: effectiveLimit(pool),
+      from: range?.from ?? null,
+      to: range?.to ?? null,
+    });
   });
 
   function updateHint() {
@@ -101,18 +142,29 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
     }
     const list = candidates();
     if (list.length === 0) {
-      hint.textContent =
-        config.pool === 'wrong'
-          ? config.wbBand === 'all'
+      if (config.pool === 'wrong') {
+        hint.textContent =
+          config.wbBand === 'all'
             ? '选的科目里还没有错题（做错一题就会进本子）。'
-            : '这个次数段里没有题，换一段或选「全部次数」。'
-          : '这个范围没有题目，换个科目或题型试试。';
+            : '这个次数段里没有题，换一段或选「全部次数」。';
+      } else if (config.pool === 'fav') {
+        hint.textContent = config.folder
+          ? '这个收藏夹里还没有题，换「全部收藏」或者先往夹子里加题。'
+          : '选的科目里还没有收藏（点题目右边的「收藏」就会进来）。';
+      } else if (rangeOf()) {
+        const r = rangeOf();
+        hint.textContent = `第 ${r.from ?? '…'}–${r.to ?? '…'} 题里没有题目，改一下区间。`;
+      } else {
+        hint.textContent = '这个范围没有题目，换个科目或题型试试。';
+      }
       startBtn.disabled = true;
       return;
     }
     const n = effectiveLimit(list.length);
     const bandLabel = WB_BANDS.find((b) => b.id === config.wbBand)?.label ?? '全部次数';
-    const scope = config.pool === 'wrong' ? `错题本（${bandLabel}）里 ${list.length} 题` : `${list.length} 题`;
+    let scope = `${list.length} 题`;
+    if (config.pool === 'wrong') scope = `错题本（${bandLabel}）里 ${list.length} 题`;
+    else if (config.pool === 'fav') scope = `${config.folder ? '收藏夹' : '收藏本'}里 ${list.length} 题`;
     hint.textContent = `本次 ${n} 题 · ${scope}里抽 · ${
       config.shuffleQuestions ? '顺序随机' : '按题库顺序'
     } · ${config.shuffleOptions ? '选项也打乱' : '选项固定'}`;
@@ -192,6 +244,7 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
   function paintAll() {
     paintGroups();
     paintSubjects();
+    syncFields();
     updateHint();
   }
 
@@ -235,6 +288,92 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
   });
   const wbField = el('div', { class: 'field', hidden: true }, el('label', {}, '进入错题本次数'), bandRow);
 
+  // 题号区间：只勾了一个科目时才出现（用户要求）
+  const rangeFrom = el('input', {
+    class: 'limit-input',
+    type: 'number',
+    min: '1',
+    step: '1',
+    inputmode: 'numeric',
+    placeholder: '起',
+    'aria-label': '起始题号',
+    onInput: (e) => {
+      config.from = e.target.value;
+      updateHint();
+    },
+  });
+  const rangeTo = el('input', {
+    class: 'limit-input',
+    type: 'number',
+    min: '1',
+    step: '1',
+    inputmode: 'numeric',
+    placeholder: '止',
+    'aria-label': '结束题号',
+    onInput: (e) => {
+      config.to = e.target.value;
+      updateHint();
+    },
+  });
+  const rangeField = el(
+    'div',
+    { class: 'field', hidden: true },
+    el('label', {}, '题号区间'),
+    el('div', { class: 'range-row' }, rangeFrom, el('span', { class: 'range-sep' }, '—'), rangeTo),
+    el('p', { class: 'field-note' }, '只勾一个科目时可用，不填就是不限。'),
+  );
+
+  // 收藏本 → 按收藏夹再筛一层
+  const folderRow = el('div', { class: 'segmented' });
+  const folderField = el('div', { class: 'field', hidden: true }, el('label', {}, '收藏夹'), folderRow);
+
+  function paintFolders() {
+    const current = config.folder;
+    const chips = [
+      el(
+        'button',
+        {
+          type: 'button',
+          'aria-pressed': String(!current),
+          onClick: () => {
+            config.folder = '';
+            paintFolders();
+            updateHint();
+          },
+        },
+        '全部收藏',
+      ),
+    ];
+    for (const f of listFolders(state)) {
+      chips.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(current === f.id),
+            title: `${f.name}（${f.items.length} 题）`,
+            onClick: () => {
+              config.folder = f.id;
+              paintFolders();
+              updateHint();
+            },
+          },
+          `${f.name} · ${f.items.length}`,
+        ),
+      );
+    }
+    folderRow.replaceChildren(...chips);
+  }
+
+  /** 切换题型后，把下面几栏该露的露、该收的收 */
+  function syncFields() {
+    wbField.hidden = config.pool !== 'wrong';
+    folderField.hidden = config.pool !== 'fav';
+    rangeField.hidden = !rangeActive();
+    if (config.pool !== 'fav') config.folder = '';
+    if (config.pool === 'fav') paintFolders();
+  }
+
   paintAll();
 
   return el(
@@ -263,16 +402,18 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
         noteEl,
       ),
       subjectField,
+      rangeField,
       el(
         'div',
         { class: 'field' },
         el('label', {}, '题型范围'),
         segmented(POOLS, config.pool, (id) => {
           config.pool = id;
-          wbField.hidden = id !== 'wrong';
+          syncFields();
         }),
       ),
       wbField,
+      folderField,
       el(
         'div',
         { class: 'field' },
