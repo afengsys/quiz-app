@@ -2058,3 +2058,60 @@ button.today:hover {
   margin-top: 14px;
 }
 .record-actions .muted { flex: 1 1 240px; }
+
+/* ---- 收藏本 / 收藏夹（和错题本、笔记分开） ---- */
+.ask-row { gap: 8px; }
+
+.btn-fav { color: var(--text-dim); }
+.btn-fav.on {
+  color: var(--violet);
+  border-color: color-mix(in srgb, var(--violet) 45%, var(--line));
+  background: var(--violet-soft);
+}
+.btn-folder { color: var(--text-dim); }
+.btn-mini { font-size: 12px; padding: 3px 9px; }
+.btn-mini.on {
+  color: var(--accent-deep);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--accent-soft);
+}
+.icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--line-strong); color: var(--text); }
+
+.folder-panel {
+  margin: 10px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.folder-panel[hidden] { display: none; }
+.folder-hint { margin: 0; font-size: 12px; color: var(--text-dim); }
+.folder-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.folder-row .btn { flex: none; }
+.folder-new {
+  flex: 1;
+  min-width: 100px;
+  padding: 5px 9px;
+  font-size: 13px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.folder-new-row { display: flex; gap: 8px; align-items: center; }
+
+.range-row { display: flex; align-items: center; gap: 8px; }
+.range-sep { color: var(--text-dim); }
