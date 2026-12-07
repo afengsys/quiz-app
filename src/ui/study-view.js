@@ -1,7 +1,7 @@
 /** 背题模式：摊开来看，题目 + 正确答案 + 简易解析，不做答。 */
 
 import { el } from './dom.js';
-import { resolveWrongIds, wrongStatMap } from '../storage.js';
+import { resolveWrongIds, wrongStatMap, favIds, folderIds, listFolders, isFav, toggleFav } from '../storage.js';
 import { createAnswerSheet } from './answer-sheet.js';
 
 const PAGE = 20;
@@ -28,6 +28,7 @@ const FILTERS = [
   { id: 'single', label: '单选' },
   { id: 'multiple', label: '多选' },
   { id: 'wrong', label: '错题本' },
+  { id: 'fav', label: '收藏本' },
 ];
 
 export function renderStudy({ meta, questions, state, onBack }) {
@@ -140,6 +141,14 @@ export function renderStudy({ meta, questions, state, onBack }) {
         return inBand(times, band);
       });
     }
+    if (filter === 'fav') {
+      const fav = favIds(state);
+      items = items.filter((q) => fav.has(q.id));
+      if (favFolder) {
+        const inside = folderIds(favFolder, state);
+        items = items.filter((q) => inside.has(q.id));
+      }
+    }
     return items;
   }
 
@@ -147,6 +156,52 @@ export function renderStudy({ meta, questions, state, onBack }) {
   const bandBar = el('div', { class: 'segmented' });
   const bandWrap = el('div', { class: 'study-tools' }, bandBar);
   bandWrap.hidden = true;
+
+  // 收藏本 → 收藏夹筛选（和收藏本是两层，夹子空了就当全部）
+  let favFolder = '';
+  const favBar = el('div', { class: 'segmented' });
+  const favWrap = el('div', { class: 'study-tools' }, favBar);
+  favWrap.hidden = true;
+
+  function paintFavBar() {
+    favWrap.hidden = filter !== 'fav';
+    if (favWrap.hidden) return;
+    const chips = [
+      el(
+        'button',
+        {
+          type: 'button',
+          'aria-pressed': String(!favFolder),
+          onClick: () => {
+            favFolder = '';
+            shown = PAGE;
+            paintFavBar();
+            draw();
+          },
+        },
+        '全部收藏',
+      ),
+    ];
+    for (const f of listFolders(state)) {
+      chips.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(favFolder === f.id),
+            onClick: () => {
+              favFolder = f.id;
+              shown = PAGE;
+              paintFavBar();
+              draw();
+            },
+          },
+          `${f.name} · ${f.items.length}`,
+        ),
+      );
+    }
+    favBar.replaceChildren(...chips);
+  }
 
   function paintBands() {
     bandWrap.hidden = filter !== 'wrong';
@@ -175,12 +230,14 @@ export function renderStudy({ meta, questions, state, onBack }) {
   for (const item of FILTERS) {
     const btn = el('button', { type: 'button', 'aria-pressed': String(item.id === filter) }, item.label);
     if (item.id === 'wrong' && wrong.size === 0) btn.title = '错题本还是空的，答错的题会自动进来';
+    if (item.id === 'fav' && favIds(state).size === 0) btn.title = '收藏本还是空的，点题目里的「☆ 收藏」就会进来';
     btn.addEventListener('click', () => {
       filter = item.id;
       shown = PAGE;
       for (const child of filterBar.children) child.setAttribute('aria-pressed', 'false');
       btn.setAttribute('aria-pressed', 'true');
       paintBands();
+      paintFavBar();
       draw();
     });
     filterBar.appendChild(btn);
@@ -198,6 +255,21 @@ export function renderStudy({ meta, questions, state, onBack }) {
         el('span', { class: 'idx' }, `#${q.no}`),
         el('span', { class: `tag ${q.type}` }, isMulti ? '多选题' : '单选题'),
         subject === 'all' ? el('span', { class: 'tiny muted' }, subjectTitle(q.subject)) : null,
+        el(
+          'button',
+          {
+            class: `btn btn-mini btn-fav${isFav(q.id, state) ? ' on' : ''}`,
+            type: 'button',
+            title: '收进 / 移出收藏本',
+            onClick: (e) => {
+              e.stopPropagation();
+              const on = toggleFav(q.id);
+              e.currentTarget.textContent = on ? '★' : '☆';
+              e.currentTarget.classList.toggle('on', on);
+            },
+          },
+          isFav(q.id, state) ? '★' : '☆',
+        ),
         state?.settings?.showWb && stat
           ? el(
               'span',
@@ -249,7 +321,11 @@ export function renderStudy({ meta, questions, state, onBack }) {
       listEl.replaceChildren(
         el('p', { class: 'study-empty' }, filter === 'wrong'
           ? '错题本还是空的。做题模式里答错的题会自动记进来，答对会自动划掉。'
-          : '这个范围没有题目，换个科目或题型试试。'),
+          : filter === 'fav'
+            ? favFolder
+              ? '这个收藏夹里还没有题。切回「全部收藏」，或者在做题时点「收藏夹」把题加进来。'
+              : '收藏本还是空的。做题时点题目下面的「☆ 收藏」就会进来。'
+            : '这个范围没有题目，换个科目或题型试试。'),
       );
     }
     moreWrap.style.display = items.length > 0 && slice.length < items.length ? '' : 'none';
@@ -268,6 +344,7 @@ export function renderStudy({ meta, questions, state, onBack }) {
   paintGroups();
   paintSubjects();
   paintBands();
+  paintFavBar();
 
   const sheet = createAnswerSheet({
     getTotal: () => pool().length,
@@ -298,6 +375,7 @@ export function renderStudy({ meta, questions, state, onBack }) {
     subjectWrap,
     el('div', { class: 'study-tools' }, filterBar, statusEl),
     bandWrap,
+    favWrap,
     listEl,
     moreWrap,
     sheet.fab,
