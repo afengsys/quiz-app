@@ -8,7 +8,36 @@ const KEY = 'mks-quiz:v1';
 const MAX_HISTORY = 30;
 
 function emptyState() {
-  return { history: [], wrong: {}, wb: {}, daily: {}, settings: { autoNext: false, showWb: false } };
+  return {
+    history: [],
+    wrong: {},
+    wb: {},
+    daily: {},
+    settings: { autoNext: false, showWb: false },
+    // 收藏本：{ 题目 id: 收藏时间戳 }；收藏夹：见下面的 folders
+    fav: {},
+    folders: [],
+  };
+}
+
+/** 收藏夹：id 用时间戳串，items 是题目 id 数组（和收藏本互相独立）。 */
+function normalizeFolders(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const f of raw) {
+    if (!f || typeof f !== 'object') continue;
+    const id = String(f.id ?? '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name: String(f.name ?? '未命名').slice(0, 20),
+      at: Number(f.at) || 0,
+      items: Array.isArray(f.items) ? [...new Set(f.items.filter((x) => typeof x === 'string'))] : [],
+    });
+  }
+  return out.slice(0, 60);
 }
 
 function todayKey(d = new Date()) {
@@ -45,6 +74,8 @@ function safeParse(raw) {
         autoNext: !!(parsed.settings && parsed.settings.autoNext),
         showWb: !!(parsed.settings && parsed.settings.showWb),
       },
+      fav: parsed.fav && typeof parsed.fav === 'object' ? parsed.fav : {},
+      folders: normalizeFolders(parsed.folders),
     };
   } catch {
     return null;
@@ -106,6 +137,9 @@ export function recordResult({ total, correct, durationMs, mode, answered, parti
           pool: setup.pool ?? 'all',
           wbBand: setup.wbBand ?? 'all',
           limit: typeof setup.limit === 'number' && Number.isFinite(setup.limit) ? setup.limit : null,
+          // 题号区间：只在选单个科目时才有值
+          from: typeof setup.from === 'number' && Number.isFinite(setup.from) ? setup.from : null,
+          to: typeof setup.to === 'number' && Number.isFinite(setup.to) ? setup.to : null,
           shuffleQuestions: !!setup.shuffleQuestions,
           shuffleOptions: !!setup.shuffleOptions,
         }
@@ -174,6 +208,85 @@ export function clearWrong(ids = []) {
 /** 错题本里的题目 id（字符串，像 s12 / zm3 / ts7 这种）。 */
 export function wrongIds(state = getState()) {
   return Object.keys(state.wrong);
+}
+
+/* ---------------- 收藏本 / 收藏夹（两套独立） ---------------- */
+
+/** 这道题在不在收藏本里 */
+export function isFav(itemId, state = getState()) {
+  return !!(itemId && state.fav && state.fav[itemId]);
+}
+
+/** 收藏 / 取消收藏，返回操作后的状态 */
+export function toggleFav(itemId) {
+  if (!itemId) return false;
+  const state = getState();
+  if (!state.fav) state.fav = {};
+  if (state.fav[itemId]) delete state.fav[itemId];
+  else state.fav[itemId] = Date.now();
+  save(state);
+  return !!state.fav[itemId];
+}
+
+/** 收藏本里的题目 id 集合 */
+export function favIds(state = getState()) {
+  return new Set(Object.keys(state.fav ?? {}));
+}
+
+/** 收藏夹列表，新建立的排前面 */
+export function listFolders(state = getState()) {
+  return [...(state.folders ?? [])].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+export function createFolder(name) {
+  const state = getState();
+  const folder = {
+    id: String(Date.now()),
+    name: String(name ?? '').trim().slice(0, 20) || '未命名',
+    at: Date.now(),
+    items: [],
+  };
+  state.folders = [...(state.folders ?? []), folder];
+  save(state);
+  return folder;
+}
+
+export function renameFolder(folderId, name) {
+  const state = getState();
+  const folder = (state.folders ?? []).find((f) => f.id === folderId);
+  if (!folder) return null;
+  folder.name = String(name ?? '').trim().slice(0, 20) || folder.name;
+  save(state);
+  return folder;
+}
+
+/** 删夹子：只删这个分组，夹子里的题和收藏本都不受影响 */
+export function deleteFolder(folderId) {
+  const state = getState();
+  const before = (state.folders ?? []).length;
+  state.folders = (state.folders ?? []).filter((f) => f.id !== folderId);
+  const changed = state.folders.length !== before;
+  if (changed) save(state);
+  return changed;
+}
+
+/** 把题加进 / 移出某个夹子；进夹子不会自动进收藏本 */
+export function toggleInFolder(folderId, itemId) {
+  if (!itemId) return false;
+  const state = getState();
+  const folder = (state.folders ?? []).find((f) => f.id === folderId);
+  if (!folder) return false;
+  const i = folder.items.indexOf(itemId);
+  if (i >= 0) folder.items.splice(i, 1);
+  else folder.items.push(itemId);
+  save(state);
+  return i < 0;
+}
+
+/** 某个夹子里的题目 id 集合 */
+export function folderIds(folderId, state = getState()) {
+  const folder = (state.folders ?? []).find((f) => f.id === folderId);
+  return new Set(folder?.items ?? []);
 }
 
 /**
@@ -425,7 +538,21 @@ function mergeState(local, incoming) {
     ? { ...(incoming.settings ?? {}) }
     : { ...(incoming.settings ?? {}), ...(local.settings ?? {}) };
 
-  return { history: history.slice(0, MAX_HISTORY), wrong, wb, daily, settings };
+  // 收藏本是「有没有」，取并集就够；收藏夹按 id 合并、items 取并集，同名不同 id 各留各的。
+  const fav = { ...(incoming.fav ?? {}), ...(local.fav ?? {}) };
+  const folderMap = new Map();
+  for (const f of [...(incoming.folders ?? []), ...(local.folders ?? [])]) {
+    const prev = folderMap.get(f.id);
+    if (!prev) {
+      folderMap.set(f.id, { ...f, items: [...(f.items ?? [])] });
+      continue;
+    }
+    const items = [...new Set([...(prev.items ?? []), ...(f.items ?? [])])];
+    folderMap.set(f.id, { ...prev, items });
+  }
+  const folders = [...folderMap.values()];
+
+  return { history: history.slice(0, MAX_HISTORY), wrong, wb, daily, settings, fav, folders };
 }
 
 /**
