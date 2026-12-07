@@ -2,10 +2,10 @@
 
 import { el, formatDuration, formatTime } from './dom.js';
 
-const POOL_LABEL = { all: '全部题型', single: '只做单选', multiple: '只做多选', wrong: '错题本' };
+const POOL_LABEL = { all: '全部题型', single: '只做单选', multiple: '只做多选', wrong: '错题本', fav: '收藏本' };
 const BAND_LABEL = { '1-3': '1–3 次', '3-5': '3–5 次', '5-10': '5–10 次', '10+': '10 次以上' };
 
-/** 这一轮是怎么选出来的题：科目、题型范围、题量、是否打乱 */
+/** 这一轮是怎么选出来的题：科目、题型范围、题号区间、题量、是否打乱 */
 function setupBlock(entry, subjectLabel) {
   const setup = entry.setup;
   if (!setup) {
@@ -16,6 +16,10 @@ function setupBlock(entry, subjectLabel) {
   const bandText =
     setup.pool === 'wrong' && setup.wbBand && setup.wbBand !== 'all'
       ? `（${BAND_LABEL[setup.wbBand] ?? setup.wbBand}）`
+      : '';
+  const rangeText =
+    typeof setup.from === 'number' && typeof setup.to === 'number'
+      ? `（第 ${setup.from}–${setup.to} 题）`
       : '';
   return el(
     'div',
@@ -33,7 +37,7 @@ function setupBlock(entry, subjectLabel) {
       el(
         'span',
         { class: 'record-setup-val' },
-        `${poolText}${bandText} · ${setup.limit ?? entry.total} 题 · `,
+        `${poolText}${bandText}${rangeText} · ${setup.limit ?? entry.total} 题 · `,
         el('b', { class: setup.shuffleQuestions ? 'on' : 'off' }, setup.shuffleQuestions ? '顺序随机' : '顺序固定'),
         ' · ',
         el('b', { class: setup.shuffleOptions ? 'on' : 'off' }, setup.shuffleOptions ? '选项打乱' : '选项固定'),
