@@ -41,13 +41,13 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
   const wrongIds = resolveWrongIds(questions, state);
   const wbStats = wrongStatMap(state);
 
-  // 默认把「马克思主义理论」整类勾上，其余大类还没题目
+  // 默认一个科目都不勾：先进页面先看「马克思主义理论」的科目，点哪个勾哪个
   const DEFAULT_GROUP = 'marx';
-  const selected = new Set(
-    meta.subjects.filter((s) => s.group === DEFAULT_GROUP).map((s) => s.id),
-  );
-
   const groupList = meta.groups ?? [];
+  let activeGroup = groupList.some((g) => g.id === DEFAULT_GROUP)
+    ? DEFAULT_GROUP
+    : (groupList[0]?.id ?? DEFAULT_GROUP);
+  const selected = new Set();
 
   const config = {
     pool: 'all',
@@ -136,7 +136,7 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
 
   function updateHint() {
     if (selected.size === 0) {
-      hint.textContent = '先在上面选一个大类（比如「马克思主义理论」）。';
+      hint.textContent = '先在上面勾选要刷的科目（点大类可切换科目列表，点两次大类是全选/全不选）。';
       startBtn.disabled = true;
       return;
     }
@@ -182,34 +182,37 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
   );
   const noteEl = el('p', { class: 'field-note', hidden: true }, '');
 
-  function groupsOfSelection() {
-    return groupList.filter((g) => g.subjects.some((id) => selected.has(id)));
+  function activeGroupObj() {
+    return groupList.find((g) => g.id === activeGroup) ?? groupList[0] ?? null;
   }
 
   function paintSubjects() {
-    const active = groupsOfSelection();
-    subjectField.hidden = active.length === 0;
+    const group = activeGroupObj();
+    if (!group || group.subjects.length === 0) {
+      subjectField.hidden = true;
+      subjectRow.replaceChildren();
+      return;
+    }
+    subjectField.hidden = false;
     const chips = [];
-    for (const group of active) {
-      for (const subject of meta.subjects.filter((s) => s.group === group.id)) {
-        const on = selected.has(subject.id);
-        chips.push(
-          el(
-            'button',
-            {
-              type: 'button',
-              'aria-pressed': String(on),
-              title: `${subject.title}（共 ${subject.count} 题）`,
-              onClick: () => {
-                if (on) selected.delete(subject.id);
-                else selected.add(subject.id);
-                paintAll();
-              },
+    for (const subject of meta.subjects.filter((s) => s.group === group.id)) {
+      const on = selected.has(subject.id);
+      chips.push(
+        el(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(on),
+            title: `${subject.title}（共 ${subject.count} 题）`,
+            onClick: () => {
+              if (on) selected.delete(subject.id);
+              else selected.add(subject.id);
+              paintAll();
             },
-            `${subject.short} · ${subject.count}`,
-          ),
-        );
-      }
+          },
+          `${subject.short} · ${subject.count}`,
+        ),
+      );
     }
     subjectRow.replaceChildren(...chips);
   }
@@ -217,10 +220,13 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
   function paintGroups() {
     groupRow.replaceChildren(
       ...groupList.map((group) => {
-        const on = group.subjects.some((id) => selected.has(id));
+        const active = group.id === activeGroup;
         const empty = group.subjects.length === 0;
-        const label = empty ? group.title : `${group.title} · ${group.count}`;
-        const btn = el('button', { type: 'button', 'aria-pressed': String(on) }, label);
+        const picked = group.subjects.filter((id) => selected.has(id)).length;
+        const label = empty
+          ? group.title
+          : `${group.title} · ${group.count}${active && picked ? `（已选 ${picked}）` : ''}`;
+        const btn = el('button', { type: 'button', 'aria-pressed': String(active) }, label);
         if (empty) btn.title = '这个大类的题库还没加';
         btn.addEventListener('click', () => {
           if (empty) {
@@ -228,10 +234,17 @@ export function renderSetup({ meta, questions, state, onStart, onHome, onShowWbC
             noteEl.textContent = `${group.title}的题库还没加进来，先把已有的大类练熟。`;
             return;
           }
-          if (on) {
-            for (const id of group.subjects) selected.delete(id);
+          if (active) {
+            // 点已激活的大类：整类全选 / 全不选
+            const allOn = group.subjects.every((id) => selected.has(id));
+            for (const id of group.subjects) {
+              if (allOn) selected.delete(id);
+              else selected.add(id);
+            }
           } else {
-            for (const id of group.subjects) selected.add(id);
+            // 切到另一个大类：科目列表换过去，勾选清空，避免跨大类混选
+            activeGroup = group.id;
+            selected.clear();
           }
           noteEl.hidden = true;
           paintAll();
