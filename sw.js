@@ -1,4 +1,4 @@
-const CACHE = 'quiz-v9';
+const CACHE = 'quiz-v10';
 
 // questions.json 有 3.7MB，不预缓存；第一次联网打开时会由 fetch 事件自动存进缓存
 const ASSETS = [
