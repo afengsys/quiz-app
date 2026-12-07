@@ -2,7 +2,18 @@
 
 import { el, formatDuration } from './dom.js';
 import { createAnswerSheet } from './answer-sheet.js';
-import { getNote, setNote } from '../storage.js';
+import {
+  getNote,
+  setNote,
+  isFav,
+  toggleFav,
+  listFolders,
+  folderIds,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  toggleInFolder,
+} from '../storage.js';
 
 const letters = 'ABCDEF';
 
@@ -180,6 +191,113 @@ export function renderQuiz({ session, onFinish, onAnswered, autoNext = false, on
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
+  /** 收藏夹面板：列出所有夹子，可把本题加入/移出、改名、删除、新建。 */
+  function buildFolderPanel(question) {
+    const panel = el('div', { class: 'folder-panel', hidden: true });
+    let renaming = null;
+
+    function paint() {
+      const folders = listFolders();
+      const rows = folders.map((f) => {
+        if (renaming === f.id) {
+          const input = el('input', { class: 'folder-new', type: 'text', value: f.name, maxlength: '20' });
+          const ok = el(
+            'button',
+            {
+              class: 'btn btn-mini',
+              type: 'button',
+              onClick: () => {
+                renameFolder(f.id, input.value);
+                renaming = null;
+                paint();
+              },
+            },
+            '确定',
+          );
+          const cancel = el(
+            'button',
+            {
+              class: 'btn btn-mini btn-ghost',
+              type: 'button',
+              onClick: () => {
+                renaming = null;
+                paint();
+              },
+            },
+            '取消',
+          );
+          return el('div', { class: 'folder-row' }, input, ok, cancel);
+        }
+        const inside = folderIds(f.id).has(question.id);
+        return el(
+          'div',
+          { class: 'folder-row' },
+          el(
+            'button',
+            {
+              class: `btn btn-mini${inside ? ' on' : ''}`,
+              type: 'button',
+              onClick: () => {
+                toggleInFolder(f.id, question.id);
+                paint();
+              },
+            },
+            `${inside ? '✓ ' : ''}${f.name} · ${f.items.length}`,
+          ),
+          el(
+            'button',
+            {
+              class: 'icon-btn',
+              type: 'button',
+              title: '改名',
+              onClick: () => {
+                renaming = f.id;
+                paint();
+              },
+            },
+            '✎',
+          ),
+          el(
+            'button',
+            {
+              class: 'icon-btn',
+              type: 'button',
+              title: '删掉这个夹子（题和收藏都不动）',
+              onClick: () => {
+                deleteFolder(f.id);
+                paint();
+              },
+            },
+            '×',
+          ),
+        );
+      });
+      const input = el('input', { class: 'folder-new', type: 'text', placeholder: '新夹子名字', maxlength: '20' });
+      const addBtn = el(
+        'button',
+        {
+          class: 'btn btn-mini',
+          type: 'button',
+          onClick: () => {
+            const name = input.value.trim();
+            if (!name) return;
+            createFolder(name);
+            paint();
+          },
+        },
+        '建夹子',
+      );
+      panel.replaceChildren(
+        el('p', { class: 'folder-hint' }, '收藏夹和收藏本分开：进夹子不会自动进收藏本。'),
+        ...(rows.length ? rows : [el('p', { class: 'folder-hint' }, '还没有夹子，先建一个。')]),
+        el('div', { class: 'folder-new-row' }, input, addBtn),
+      );
+    }
+
+    paint();
+    return panel;
+  }
+
   function draw() {
     const question = session.current;
     if (!question) return;
@@ -285,7 +403,29 @@ export function renderQuiz({ session, onFinish, onAnswered, autoNext = false, on
         askBtn.classList.remove('ok');
       }, 1800);
     });
-    card.append(el('div', { class: 'ask-row' }, askBtn));
+    // 收藏本 / 收藏夹：两套分开，进夹子不会自动进收藏本
+    const folderPanel = buildFolderPanel(question);
+    const favNow = isFav(question.id);
+    const favBtn = el(
+      'button',
+      { class: `btn btn-fav${favNow ? ' on' : ''}`, type: 'button', title: '收进收藏本' },
+      favNow ? '★ 已收藏' : '☆ 收藏',
+    );
+    favBtn.addEventListener('click', () => {
+      const on = toggleFav(question.id);
+      favBtn.textContent = on ? '★ 已收藏' : '☆ 收藏';
+      favBtn.classList.toggle('on', on);
+    });
+    const folderBtn = el(
+      'button',
+      { class: 'btn btn-folder', type: 'button', title: '收进/移出收藏夹' },
+      '收藏夹',
+    );
+    folderBtn.addEventListener('click', () => {
+      folderPanel.hidden = !folderPanel.hidden;
+    });
+    card.append(el('div', { class: 'ask-row' }, favBtn, folderBtn, askBtn));
+    card.append(folderPanel);
 
     card.append(noteFab);
 
