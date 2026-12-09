@@ -3,6 +3,7 @@
 import { el } from './dom.js';
 import { resolveWrongIds, wrongStatMap, favIds, folderIds, listFolders, isFav, toggleFav } from '../storage.js';
 import { createAnswerSheet } from './answer-sheet.js';
+import { buildAskText, copyText } from './quiz-view.js';
 
 const PAGE = 20;
 
@@ -246,6 +247,17 @@ export function renderStudy({ meta, questions, state, onBack }) {
   function questionCard(q, index) {
     const isMulti = q.type === 'multiple';
     const stat = wbStats[q.id];
+    const askBtn = el('button', { class: 'btn btn-ask', type: 'button', title: '把题复制出来，粘给阿鲸讲' }, '问阿鲸');
+    askBtn.addEventListener('click', async (event) => {
+      event.stopPropagation();
+      const ok = await copyText(buildAskText(q, null, subjectTitle(q.subject)));
+      askBtn.textContent = ok ? '已复制 ✓' : '复制失败';
+      askBtn.classList.toggle('ok', ok);
+      setTimeout(() => {
+        askBtn.textContent = '问阿鲸';
+        askBtn.classList.remove('ok');
+      }, 1800);
+    });
     return el(
       'article',
       { class: `card study-item${index === current ? ' focus' : ''}`, dataset: { index } },
@@ -307,6 +319,7 @@ export function renderStudy({ meta, questions, state, onBack }) {
             q.explain,
           )
         : null,
+      el('div', { class: 'ask-row' }, askBtn),
     );
   }
 
