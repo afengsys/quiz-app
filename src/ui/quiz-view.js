@@ -28,8 +28,8 @@ export function buildAskText(question, verdict, subjectText) {
     lines.push(`${option.letter}. ${option.text}`);
   }
   if (verdict) {
-    lines.push(`我选：${verdict.pickedLetters || '—'}`);
-    lines.push(`正确答案：${verdict.correctLetters}`);
+    if (verdict.pickedLetters) lines.push(`我选：${verdict.pickedLetters}`);
+    if (verdict.correctLetters) lines.push(`正确答案：${verdict.correctLetters}`);
   }
   if (question.explain) lines.push(`解析：${question.explain}`);
   lines.push('');
