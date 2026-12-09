@@ -250,7 +250,7 @@ export function renderStudy({ meta, questions, state, onBack }) {
     const askBtn = el('button', { class: 'btn btn-ask', type: 'button', title: '把题复制出来，粘给阿鲸讲' }, '问阿鲸');
     askBtn.addEventListener('click', async (event) => {
       event.stopPropagation();
-      const ok = await copyText(buildAskText(q, null, subjectTitle(q.subject)));
+      const ok = await copyText(buildAskText(q, { correctLetters: q.correct.join('') }, subjectTitle(q.subject)));
       askBtn.textContent = ok ? '已复制 ✓' : '复制失败';
       askBtn.classList.toggle('ok', ok);
       setTimeout(() => {
