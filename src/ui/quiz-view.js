@@ -18,7 +18,7 @@ import {
 const letters = 'ABCDEF';
 
 /** 把这题整理成一段话，粘到和阿鲸的聊天里就能直接问 */
-function buildAskText(question, verdict, subjectText) {
+export function buildAskText(question, verdict, subjectText) {
   const lines = [];
   if (subjectText) lines.push(`【刷题站·${subjectText}】`);
   else lines.push('【刷题站】');
@@ -38,7 +38,7 @@ function buildAskText(question, verdict, subjectText) {
 }
 
 /** 复制到剪贴板：localhost 下 clipboard API 一般可用，不行就用老办法兜底 */
-async function copyText(text) {
+export async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
