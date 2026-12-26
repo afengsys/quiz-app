@@ -424,7 +424,7 @@ function showExamAttempt(paper, index) {
     showPaperRecord(fresh);
     return;
   }
-  document.body.classList.remove('quiz-on');
+  document.body.classList.add('quiz-on');
   screen.replaceChildren(
     renderExamAttempt({
       paper: fresh,
