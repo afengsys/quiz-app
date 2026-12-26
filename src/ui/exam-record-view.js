@@ -2,6 +2,7 @@
 
 import { el, formatDuration, formatTime } from './dom.js';
 import { EXAM_TOTAL } from '../exam-engine.js';
+import { createAnswerSheet } from './answer-sheet.js';
 
 function buildItems(paper, questions) {
   const byId = new Map((questions ?? []).map((q) => [q.id, q]));
@@ -127,7 +128,7 @@ export function renderPaperRecord({ paper, subjectLabel, onBack, onRedo, onOpenA
   );
 }
 
-/** 单次考试回顾：得分 + 逐题看对错和解析。 */
+/** 单次考试回顾：单题翻页 + 答题卡（答对绿、答错红），点题号跳转。 */
 export function renderExamAttempt({
   paper,
   attempt,
@@ -139,108 +140,198 @@ export function renderExamAttempt({
   onRedo,
 }) {
   const items = buildItems(paper, questions);
-  const byId = new Map(items.map((it) => [it.id, it]));
   const records = attempt.records ?? [];
+  const recordOf = (item) => records.find((r) => r.itemId === item.id);
   const correctCount = records.filter((r) => r.correct).length;
-  const wrongCount = items.length - correctCount;
+  const unansweredCount = Math.max(
+    0,
+    items.length - records.filter((r) => (r.selected ?? []).length > 0).length,
+  );
+  const wrongCount = Math.max(0, items.length - correctCount - unansweredCount);
 
-  const review = items.map((item, i) => {
-    const rec = records.find((r) => r.itemId === item.id) ?? {
+  let index = 0;
+  const counterEl = el('span', { class: 'count' });
+  const bodyEl = el('div');
+
+  const sheet = createAnswerSheet({
+    getTotal: () => items.length,
+    stateOf: (i) => (recordOf(items[i])?.correct ? 'ok' : 'bad'),
+    getActive: () => index,
+    onPick: (i) => jumpTo(i),
+    title: '答题卡',
+    legendItems: [
+      ['ok', '答对'],
+      ['bad', '答错'],
+      ['cur', '当前'],
+    ],
+    countText: () => `答对 ${correctCount} / ${items.length}`,
+  });
+
+  const sheetChip = el(
+    'button',
+    { class: 'sheet-chip', type: 'button', onClick: () => sheet.toggle() },
+    '答题卡',
+  );
+
+  function fallbackRecord(item) {
+    return {
       selected: [],
       selectedIds: [],
-      correctIds: [...(item.correct ?? [])].map((id) => item.options.find((o) => o.id === id)?.letter ?? '').filter(Boolean),
+      correctIds: [...(item.correct ?? [])]
+        .map((id) => item.options.find((o) => o.id === id)?.letter ?? '')
+        .filter(Boolean),
       correct: false,
     };
+  }
+
+  function reviewQuestion(item, i) {
+    const rec = recordOf(item) ?? fallbackRecord(item);
     const ok = !!rec.correct;
     const chosen = new Set(rec.selectedIds ?? []);
     const correctSet = item.correct ?? new Set();
 
-    const optionsEl = el(
-      'div',
-      { class: 'exam-review-options' },
-      ...item.options.map((o) => {
-        const isCorrect = correctSet.has(o.id);
-        const isPicked = chosen.has(o.id);
-        const cls = `exam-review-option${isCorrect ? ' is-correct' : ''}${isPicked && !isCorrect ? ' is-picked' : ''}`;
-        return el(
+    const optionsEl = item.options.length
+      ? el(
           'div',
-          { class: cls },
-          el('span', { class: 'key' }, o.letter),
-          el('span', { class: 'text' }, o.text),
-          isPicked ? el('span', { class: 'tiny' }, '你选的') : null,
-          isCorrect ? el('span', { class: 'tiny' }, '正确答案') : null,
-        );
-      }),
-    );
+          { class: 'exam-review-options' },
+          ...item.options.map((o) => {
+            const isCorrect = correctSet.has(o.id);
+            const isPicked = chosen.has(o.id);
+            const cls = `exam-review-option${isCorrect ? ' is-correct' : ''}${isPicked && !isCorrect ? ' is-picked' : ''}`;
+            return el(
+              'div',
+              { class: cls },
+              el('span', { class: 'key' }, o.letter),
+              el('span', { class: 'text' }, o.text),
+              isPicked ? el('span', { class: 'tiny' }, '你选的') : null,
+              isCorrect ? el('span', { class: 'tiny' }, '正确答案') : null,
+            );
+          }),
+        )
+      : el('div', { class: 'tiny muted' }, '选项缺失');
 
     return el(
-      'div',
-      { class: 'review-item exam-review-item' },
-      el('span', { class: `mark ${ok ? 'ok' : 'bad'}` }, ok ? '✓' : '✗'),
-      el(
-        'div',
-        { class: 'body' },
-        el('div', { class: 'stem' }, `${i + 1}. ${item.stem}`),
-        el(
-          'div',
-          { class: 'meta' },
-          '你的答案 ',
-          el('b', {}, rec.selected?.join('') || '—'),
-          ' · 正确答案 ',
-          el('b', {}, rec.correctIds?.join('') || '—'),
-          subjectLabel?.(item.subject) ? ` · ${subjectLabel(item.subject)}` : '',
-        ),
-        optionsEl,
-        item.explain
-          ? el(
-              'details',
-              { class: 'explain' },
-              el('summary', {}, '看解析'),
-              el('div', { class: 'explain-body' }, item.explain),
-            )
-          : el('div', { class: 'tiny muted' }, '暂无解析'),
-      ),
-    );
-  });
-
-  return el(
-    'div',
-    {},
-    el(
-      'header',
-      { class: 'study-head record-head' },
-      el(
-        'div',
-        {},
-        el('h1', { class: 'study-title' }, `${paper.name ?? '考试卷'} · 第 ${attemptIndex + 1} 次`),
-        el('p', { class: 'sub' }, `${formatTime(attempt.at)} · 用时 ${formatDuration(attempt.durationMs ?? 0)}${attempt.timedOut ? ' · 时间到自动交卷' : ''}`),
-      ),
-      el('button', { class: 'btn btn-ghost', type: 'button', onClick: () => onBack?.() }, backLabel),
-    ),
-    el(
       'section',
-      { class: 'card result-head exam-result-head' },
+      { class: 'card question exam-question review-question' },
       el(
         'div',
-        { class: 'exam-score-big' },
-        el('b', {}, String(attempt.score ?? 0)),
-        el('span', {}, ' / 100 分'),
+        { class: 'q-title' },
+        el('span', { class: 'idx' }, `#${i + 1}`),
+        el('span', { class: `tag ${item.type}` }, item.type === 'multiple' ? '多选题' : '单选题'),
+        subjectLabel?.(item.subject) ? el('span', { class: 'tiny muted' }, subjectLabel(item.subject)) : null,
+        el('span', { class: `mark ${ok ? 'ok' : 'bad'}` }, ok ? '✓' : '✗'),
       ),
+      el('p', { class: 'q-stem' }, item.stem),
+      optionsEl,
       el(
         'div',
-        { class: 'result-summary' },
-        el('h2', {}, (attempt.score ?? 0) >= 90 ? '稳' : (attempt.score ?? 0) >= 70 ? '还行' : (attempt.score ?? 0) >= 50 ? '还差点意思' : '得再刷一遍'),
-        el('p', {}, `答对 ${correctCount} / ${items.length} 题，错 ${Math.max(0, wrongCount)} 题`),
-        el('p', {}, `未答 ${Math.max(0, items.length - records.filter((r) => (r.selected ?? []).length > 0).length)} 题`),
+        { class: 'meta' },
+        '你的答案 ',
+        el('b', {}, rec.selected?.join('') || '—'),
+        ' · 正确答案 ',
+        el('b', {}, rec.correctIds?.join('') || '—'),
       ),
+      item.explain
+        ? el(
+            'details',
+            { class: 'explain' },
+            el('summary', {}, '看解析'),
+            el('div', { class: 'explain-body' }, item.explain),
+          )
+        : el('div', { class: 'tiny muted' }, '暂无解析'),
+    );
+  }
+
+  function jumpTo(i) {
+    if (i < 0 || i >= items.length) return;
+    index = i;
+    draw();
+  }
+
+  function draw() {
+    const item = items[index];
+    if (!item) return;
+    counterEl.textContent = `第 ${index + 1} / ${items.length} 题`;
+
+    const prevBtn = el(
+      'button',
+      { class: 'btn nav-prev', type: 'button', onClick: () => jumpTo(index - 1) },
+      '← 上一题',
+    );
+    prevBtn.disabled = index === 0;
+
+    const last = index === items.length - 1;
+    const nextBtn = el(
+      'button',
+      {
+        class: `btn nav-next${last ? ' btn-primary' : ''}`,
+        type: 'button',
+        onClick: () => {
+          if (last) onBack?.();
+          else jumpTo(index + 1);
+        },
+      },
+      last ? '返回试卷记录' : '下一题 →',
+    );
+
+    const navEl = el(
+      'div',
+      { class: 'quiz-nav' },
+      prevBtn,
+      el('span', { class: 'nav-hint' }, '答题卡可跳题 · 对错已标'),
+      nextBtn,
+    );
+
+    bodyEl.replaceChildren(reviewQuestion(item, index), navEl);
+    sheet.refresh();
+  }
+
+  function onKey(event) {
+    const target = event.target;
+    const tag = target?.tagName;
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && target.type !== 'checkbox') || target?.isContentEditable) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      jumpTo(index - 1);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      jumpTo(index + 1);
+    }
+  }
+
+  const root = el(
+    'div',
+    { class: 'quiz-root exam-root review-root' },
+    el(
+      'div',
+      { class: 'quiz-head exam-head' },
       el(
-        'div',
-        { class: 'result-actions' },
-        el('button', { class: 'btn', type: 'button', onClick: () => onBack?.() }, backLabel),
-        el('button', { class: 'btn btn-primary', type: 'button', onClick: () => onRedo?.() }, '再做这张卷子'),
+        'button',
+        { class: 'quiz-exit', type: 'button', title: backLabel, onClick: () => onBack?.() },
+        backLabel,
       ),
+      el('b', { class: 'exam-paper-name' }, `${paper.name ?? '考试卷'} · 第 ${attemptIndex + 1} 次`),
+      counterEl,
+      sheetChip,
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'tiny muted review-score' }, `得分 ${attempt.score ?? 0} / 100`),
     ),
-    el('div', { class: 'section-title' }, '逐题回顾'),
-    el('section', { class: 'card', style: { overflow: 'hidden' } }, review),
+    el(
+      'div',
+      { class: 'review-sub tiny muted' },
+      `${formatTime(attempt.at)} · 用时 ${formatDuration(attempt.durationMs ?? 0)}${attempt.timedOut ? ' · 时间到自动交卷' : ''} · 答对 ${correctCount} · 错 ${Math.max(0, wrongCount)} · 未答 ${unansweredCount}`,
+      onRedo
+        ? el('button', { class: 'btn btn-mini', type: 'button', onClick: () => onRedo?.() }, '再做这张卷子')
+        : null,
+    ),
+    bodyEl,
+    sheet.fab,
+    sheet.panel,
   );
+
+  root.addEventListener('keydown', onKey);
+  draw();
+  window.scrollTo({ top: 0 });
+  return root;
 }
