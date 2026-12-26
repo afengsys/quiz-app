@@ -2230,3 +2230,30 @@ button.today:hover {
   .exam-head .exam-paper-name { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .exam-share-name { flex-basis: 100%; }
 }
+
+/* ---------- 考试回顾：单题翻页 + 答题卡 ---------- */
+.review-root { padding-bottom: 104px; }
+.review-root .sheet-fab { bottom: 86px; }
+.review-score { white-space: nowrap; }
+.review-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 2px 10px; }
+.review-sub .btn { margin-left: auto; }
+.review-question .q-title .mark {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.review-question .q-title .mark.ok { background: var(--ok-soft); color: var(--ok); }
+.review-question .q-title .mark.bad { background: var(--bad-soft); color: var(--bad); }
+.sheet-cell.ok.cur { color: var(--ok); }
+.sheet-cell.bad.cur { color: var(--bad); }
+.review-question .meta { margin-top: 10px; color: var(--text-dim); font-size: 12.5px; }
+.review-question .meta b { font-family: var(--mono); font-weight: 600; color: var(--text); }
+.review-question .explain { margin-top: 8px; }
+.review-question .explain summary { cursor: pointer; color: var(--accent); }
+.review-question .explain-body { margin-top: 6px; line-height: 1.8; }
+@media (max-width: 620px) {
+  .review-sub .btn { margin-left: 0; }
+  .review-root .exam-head .exam-paper-name { max-width: 8em; }
+}
