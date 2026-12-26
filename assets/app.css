@@ -2163,3 +2163,70 @@ button.today:hover {
 
 .range-row { display: flex; align-items: center; gap: 8px; }
 .range-sep { color: var(--text-dim); }
+
+/* ---------- 考试模式 ---------- */
+.exam-groups { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.exam-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+.exam-group-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; }
+.exam-group-head input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.exam-group-name { font-size: 14px; font-weight: 700; }
+.exam-share-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.exam-share-row:last-child { border-bottom: 0; }
+.exam-share-name { flex: 1 1 96px; font-size: 13.5px; font-weight: 600; }
+.exam-share-input { width: 66px; }
+.exam-share-pct { color: var(--text-dim); font-size: 12px; margin-left: -4px; }
+.exam-share-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.exam-share-foot[hidden] { display: none; }
+.exam-sum { font-size: 13px; font-weight: 600; color: var(--ok); }
+.exam-sum.bad { color: var(--bad); }
+.exam-fixed-note { margin-top: 10px; }
+.exam-paper-name { font-size: 14px; }
+.exam-timer { color: var(--text-dim); }
+.exam-timer.urgent { color: var(--bad); font-weight: 700; }
+.btn-submit-exam { flex: none; }
+.exam-question .q-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.exam-review-item { align-items: flex-start; }
+.exam-review-options {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line);
+}
+.exam-review-option { display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.6; color: var(--text-dim); }
+.exam-review-option .key {
+  flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center;
+  border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 700;
+}
+.exam-review-option.is-correct { color: var(--ok); }
+.exam-review-option.is-correct .key { border-color: var(--ok); color: var(--ok); }
+.exam-review-option.is-picked { color: var(--bad); }
+.exam-review-option.is-picked .key { border-color: var(--bad); color: var(--bad); }
+.exam-review-option .text { flex: 1 1 auto; }
+.paper-record-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
+.paper-attempts { display: flex; flex-direction: column; }
+.paper-attempt {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 10px 4px; border: 0; border-bottom: 1px dashed var(--line);
+  border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.paper-attempt:last-child { border-bottom: 0; }
+.paper-attempt:hover { background: var(--bg-elev); }
+.paper-attempt-no { flex: none; font-size: 13px; font-weight: 600; color: var(--text-dim); min-width: 4em; }
+.paper-attempt-main { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.paper-attempt-score { font-size: 15px; color: var(--accent-deep); }
+.exam-score-big { display: flex; align-items: baseline; gap: 4px; color: var(--accent-deep); }
+.exam-score-big b { font-size: 40px; line-height: 1; }
+.exam-score-big span { font-size: 13px; color: var(--text-dim); }
+.exam-result-head .explain { margin-top: 8px; }
+.exam-result-head .explain summary { cursor: pointer; color: var(--accent); }
+.exam-result-head .explain-body { margin-top: 6px; line-height: 1.8; }
+@media (max-width: 620px) {
+  .exam-head .exam-paper-name { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .exam-share-name { flex-basis: 100%; }
+}
