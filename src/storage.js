@@ -17,7 +17,52 @@ function emptyState() {
     // 收藏本：{ 题目 id: 收藏时间戳 }；收藏夹：见下面的 folders
     fav: {},
     folders: [],
+    // 考试卷子：{ id, name, items, attempts: [...] }，不受 history 的 30 条上限限制
+    papers: [],
   };
+}
+
+/** 试卷记录：卷子及答案明细一并保留，做过的卷子可以一直重做 */
+function normalizePapers(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const paper of raw) {
+    if (!paper || typeof paper !== 'object') continue;
+    const id = String(paper.id ?? '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const items = Array.isArray(paper.items)
+      ? paper.items
+          .filter((it) => it && typeof it.qid === 'string')
+          .map((it) => ({
+            qid: it.qid,
+            opts: Array.isArray(it.opts) ? it.opts.filter((x) => typeof x === 'string') : [],
+          }))
+      : [];
+    const attempts = Array.isArray(paper.attempts)
+      ? paper.attempts
+          .filter((a) => a && typeof a.at === 'number')
+          .map((a) => ({
+            ...a,
+            records: Array.isArray(a.records) ? a.records : [],
+          }))
+      : [];
+    out.push({
+      id,
+      name: String(paper.name ?? '卷子').slice(0, 30),
+      createdAt: Number(paper.createdAt) || 0,
+      subjects: Array.isArray(paper.subjects)
+        ? paper.subjects.filter((x) => typeof x === 'string')
+        : [],
+      groupShares: Array.isArray(paper.groupShares) ? paper.groupShares : [],
+      shuffleQuestions: !!paper.shuffleQuestions,
+      shuffleOptions: !!paper.shuffleOptions,
+      items,
+      attempts,
+    });
+  }
+  return out;
 }
 
 /** 收藏夹：id 用时间戳串，items 是题目 id 数组（和收藏本互相独立）。 */
@@ -76,6 +121,7 @@ function safeParse(raw) {
       },
       fav: parsed.fav && typeof parsed.fav === 'object' ? parsed.fav : {},
       folders: normalizeFolders(parsed.folders),
+      papers: normalizePapers(parsed.papers),
     };
   } catch {
     return null;
@@ -153,6 +199,126 @@ export function recordResult({ total, correct, durationMs, mode, answered, parti
   state.history = state.history.slice(0, MAX_HISTORY);
   save(state);
   return state;
+}
+
+/* ---------------- 考试卷子 ---------------- */
+
+function cnNum(n) {
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  if (n <= 10) return n === 10 ? '十' : digits[n];
+  if (n < 20) return `十${digits[n % 10]}`;
+  if (n < 100) {
+    const tens = Math.floor(n / 10);
+    const ones = n % 10;
+    return `${digits[tens]}十${ones ? digits[ones] : ''}`;
+  }
+  return String(n);
+}
+
+/** 下一张卷子的名字：卷子一、卷子二…… */
+export function nextPaperName(state = getState()) {
+  const used = new Set((state.papers ?? []).map((p) => p.name));
+  let n = (state.papers?.length ?? 0) + 1;
+  while (used.has(`卷子${cnNum(n)}`)) n += 1;
+  return `卷子${cnNum(n)}`;
+}
+
+/** 所有卷子，新开的排前面。 */
+export function listPapers(state = getState()) {
+  return [...(state.papers ?? [])].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+}
+
+export function getPaper(paperId, state = getState()) {
+  return (state.papers ?? []).find((p) => p.id === paperId) ?? null;
+}
+
+/** 新建一张卷子（出卷时一次性抽好题目与选项顺序）。 */
+export function createExamPaper(paper) {
+  const state = getState();
+  const fresh = normalizePapers([{ ...paper, attempts: paper.attempts ?? [] }])[0];
+  if (!fresh) throw new Error('卷子数据不对');
+  state.papers = [...(state.papers ?? []), fresh];
+  save(state);
+  return fresh;
+}
+
+/** 把一次作答记到卷子下（永久保留，卷子重做一次就多一条），返回更新后的卷子。 */
+export function addExamAttempt(paperId, attempt) {
+  const state = getState();
+  const paper = (state.papers ?? []).find((p) => p.id === paperId);
+  if (!paper) return null;
+  paper.attempts = [...(paper.attempts ?? []), attempt];
+  save(state);
+  return paper;
+}
+
+/** 交卷后一次性结算：错题本 + 每日答题数（避免 100 题逐条落盘）。 */
+export function applyExamOutcome(records = []) {
+  const state = getState();
+  const now = Date.now();
+  const key = todayKey();
+  const base = state.daily[key] ?? { answered: 0, correct: 0 };
+  let answered = 0;
+  let correct = 0;
+  for (const record of records) {
+    if (!record?.itemId) continue;
+    answered += 1;
+    if (record.correct) {
+      correct += 1;
+      if (state.wrong[record.itemId]) delete state.wrong[record.itemId];
+      const stat = state.wb[record.itemId];
+      if (stat) stat.out = (stat.out ?? 0) + 1;
+    } else {
+      const prev = state.wrong[record.itemId];
+      state.wrong[record.itemId] = { at: now, times: (prev?.times ?? 0) + 1 };
+      const stat = state.wb[record.itemId] ?? { in: 0, out: 0 };
+      stat.in = (stat.in ?? 0) + 1;
+      state.wb[record.itemId] = stat;
+    }
+  }
+  state.daily[key] = {
+    answered: base.answered + answered,
+    correct: base.correct + correct,
+  };
+  save(state);
+  return state;
+}
+
+/* ---------------- 考试进行中的草稿（刷新 / 关页面后还能接着考） ---------------- */
+
+const EXAM_DRAFT_KEY = 'mks-exam-active:v1';
+
+export function getExamDraft() {
+  try {
+    const raw = localStorage.getItem(EXAM_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.paperId !== 'string') return null;
+    return {
+      paperId: parsed.paperId,
+      startedAt: Number(parsed.startedAt) || 0,
+      index: Number.isInteger(parsed.index) ? parsed.index : 0,
+      answers: parsed.answers && typeof parsed.answers === 'object' ? parsed.answers : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setExamDraft(draft) {
+  try {
+    localStorage.setItem(EXAM_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    /* 存不了就算了 */
+  }
+}
+
+export function clearExamDraft() {
+  try {
+    localStorage.removeItem(EXAM_DRAFT_KEY);
+  } catch {
+    /* noop */
+  }
 }
 
 /**
@@ -552,7 +718,25 @@ function mergeState(local, incoming) {
   }
   const folders = [...folderMap.values()];
 
-  return { history: history.slice(0, MAX_HISTORY), wrong, wb, daily, settings, fav, folders };
+  // 卷子按 id 合并，作答记录按 at 去重（两台设备各做了一遍就都留下来），卷子本身不会丢。
+  const paperMap = new Map();
+  for (const list of [incoming.papers ?? [], local.papers ?? []]) {
+    for (const paper of normalizePapers(list)) {
+      const prev = paperMap.get(paper.id);
+      if (!prev) {
+        paperMap.set(paper.id, { ...paper, attempts: [...paper.attempts] });
+        continue;
+      }
+      const attempts = new Map();
+      for (const a of [...prev.attempts, ...paper.attempts]) {
+        if (a && typeof a.at === 'number') attempts.set(a.at, a);
+      }
+      prev.attempts = [...attempts.values()].sort((a, b) => a.at - b.at);
+    }
+  }
+  const papers = [...paperMap.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+
+  return { history: history.slice(0, MAX_HISTORY), wrong, wb, daily, settings, fav, folders, papers };
 }
 
 /**
