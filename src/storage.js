@@ -699,7 +699,10 @@ function mergeState(local, incoming) {
     }
   }
 
-  const localEmpty = !(local.history ?? []).length && !Object.keys(local.wrong ?? {}).length;
+  const localEmpty =
+    !(local.history ?? []).length &&
+    !Object.keys(local.wrong ?? {}).length &&
+    !(local.papers ?? []).length;
   const settings = localEmpty
     ? { ...(incoming.settings ?? {}) }
     : { ...(incoming.settings ?? {}), ...(local.settings ?? {}) };
@@ -750,7 +753,8 @@ export function importSnapshot(raw, { mode = 'merge' } = {}) {
   const localEmpty =
     !(local.history ?? []).length &&
     !Object.keys(local.wrong ?? {}).length &&
-    !Object.keys(local.wb ?? {}).length;
+    !Object.keys(local.wb ?? {}).length &&
+    !(local.papers ?? []).length;
 
   const quiz = mode === 'replace' || localEmpty ? snapshot.quiz : mergeState(local, snapshot.quiz);
   quiz.history = (quiz.history ?? []).slice(0, MAX_HISTORY);
