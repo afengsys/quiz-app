@@ -4,10 +4,36 @@ import { bestScore, todayStats, exportSnapshot, importSnapshot, parseSnapshot } 
 import { getSyncConfig, setSyncConfig, syncNow } from '../sync.js';
 import { el, formatTime } from './dom.js';
 
-export function renderHome({ meta, state, onPractice, onStudy, onOutline, onOpenRecord, onOpenDaily, onImported }) {
+export function renderHome({ meta, state, onPractice, onStudy, onOutline, onExam, onOpenRecord, onOpenPaper, onOpenDaily, onImported }) {
   const best = Math.round(bestScore(state) * 100);
   const groups = (meta.groups ?? []).filter((g) => g.count > 0).map((g) => g.title).join(' · ');
   const syncHost = el('div', { class: 'sync-host' });
+
+  const papers = [...(state.papers ?? [])].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  const papersList =
+    papers.length === 0
+      ? el('div', { class: 'muted small', style: { padding: '10px 2px' } }, '还没有试卷，去考试模式组一张。')
+      : el(
+          'div',
+          { class: 'history' },
+          papers.map((paper) => {
+            const attempts = paper.attempts ?? [];
+            const last = [...attempts].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-1)[0];
+            return el(
+              'button',
+              {
+                class: 'history-item paper-item',
+                type: 'button',
+                onClick: () => onOpenPaper?.(paper),
+                title: '查看这张卷子的历次成绩，可以再做',
+              },
+              el('i', { class: 'dot mid' }),
+              el('span', {}, `${paper.name ?? '考试卷'} · 做了 ${attempts.length} 次`),
+              el('time', {}, last ? `${formatTime(last.at)} · ${last.score ?? 0} 分` : '未考'),
+              el('span', { class: 'history-go' }, '›'),
+            );
+          }),
+        );
 
   const historyList =
     state.history.length === 0
@@ -61,14 +87,14 @@ export function renderHome({ meta, state, onPractice, onStudy, onOutline, onOpen
     el('span', { class: 'today-go' }, '›'),
   );
 
-  function modeCard({ badge, title, desc, action, primary }) {
+  function modeCard({ badge, title, desc, action, primary, go }) {
     return el(
       'button',
       { class: `mode-card${primary ? ' primary' : ''}`, type: 'button', onClick: action },
       el('span', { class: 'mode-badge' }, badge),
       el('b', { class: 'mode-title' }, title),
       el('span', { class: 'mode-desc' }, desc),
-      el('span', { class: 'mode-go' }, primary ? '进入做题 →' : '进去看看 →'),
+      el('span', { class: 'mode-go' }, go ?? (primary ? '进入做题 →' : '进去看看 →')),
     );
   }
 
@@ -117,7 +143,18 @@ export function renderHome({ meta, state, onPractice, onStudy, onOutline, onOpen
         action: () => onOutline?.(),
         primary: false,
       }),
+      modeCard({
+        badge: '考试',
+        title: '考试模式',
+        desc: '自由勾选大类和科目、给大类分占比；100 题 100 分 120 分钟，交卷后出答案，卷子永久存。',
+        action: () => onExam?.(),
+        primary: false,
+        go: '去组卷 →',
+      }),
     ),
+
+    el('div', { class: 'section-title' }, '试卷记录'),
+    el('section', { class: 'card panel' }, papersList),
 
     el('div', { class: 'section-title' }, '最近记录'),
     el('section', { class: 'card panel' }, historyList),
