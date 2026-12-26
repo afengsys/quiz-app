@@ -24,6 +24,7 @@ export function createAnswerSheet({
   onPick,
   title = '答题卡',
   legend = true,
+  legendItems,
   countText,
 }) {
   const countEl = el('span', { class: 'sheet-count' }, '');
@@ -46,7 +47,9 @@ export function createAnswerSheet({
       ? el(
           'div',
           { class: 'sheet-legend' },
-          LEGEND.map(([kind, label]) => el('span', { class: 'sheet-key' }, el('i', { class: kind }), label)),
+          (legendItems ?? LEGEND).map(([kind, label]) =>
+            el('span', { class: 'sheet-key' }, el('i', { class: kind }), label),
+          ),
         )
       : null,
   );
