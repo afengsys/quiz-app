@@ -6,8 +6,12 @@
 
 import { loadBank, loadOutline } from './data-loader.js';
 import { QuizSession, pickPool } from './quiz-engine.js';
+import { ExamSession, EXAM_DURATION_MS, buildExamPaper } from './exam-engine.js';
 import * as store from './storage.js';
 import { el } from './ui/dom.js';
+import { renderExamSetup } from './ui/exam-setup-view.js';
+import { renderExamView } from './ui/exam-view.js';
+import { renderPaperRecord, renderExamAttempt } from './ui/exam-record-view.js';
 import { renderHome } from './ui/home-view.js';
 import { renderQuiz } from './ui/quiz-view.js';
 import { renderResult } from './ui/result-view.js';
@@ -65,8 +69,10 @@ async function boot() {
     footMeta.parentElement?.appendChild(stamp);
   }
   footMeta.textContent = `共 ${bank.meta.count} 题 · ${(bank.meta.groups ?? []).filter((g) => g.count > 0).map((g) => g.short).join(" · ")}`;
-  showHome();
+  if (!tryResumeExam()) showHome();
 }
+
+const subjectLabel = (id) => bank.meta.subjects.find((s) => s.id === id)?.short ?? id;
 
 function showHome() {
   document.body.classList.remove('quiz-on');
@@ -78,9 +84,11 @@ function showHome() {
       onPractice: showSetup,
       onStudy: showStudy,
       onOutline: showOutline,
+      onExam: showExamSetup,
       onOpenRecord: showRecord,
-    onOpenDaily: openDailyPanel,
-    onImported: showHome,
+      onOpenPaper: showPaperRecord,
+      onOpenDaily: openDailyPanel,
+      onImported: showHome,
     }),
   );
 }
@@ -276,6 +284,159 @@ function exitSession(session) {
   }
   showHome();
   whale.refresh();
+}
+
+/* ---------------- 考试模式 ---------------- */
+
+function showExamSetup() {
+  document.body.classList.remove('quiz-on');
+  screen.replaceChildren(
+    renderExamSetup({
+      meta: bank.meta,
+      questions: bank.questions,
+      onStart: startExam,
+      onHome: showHome,
+    }),
+  );
+  window.scrollTo({ top: 0 });
+}
+
+function freshPaper(paper) {
+  return store.getPaper(paper.id) ?? paper;
+}
+
+function startExam(config) {
+  const name = store.nextPaperName();
+  const built = buildExamPaper({
+    meta: bank.meta,
+    questions: bank.questions,
+    subjects: config.subjects,
+    groupShares: config.groupShares,
+    shuffleQuestions: config.shuffleQuestions,
+    shuffleOptions: config.shuffleOptions,
+    name,
+  });
+  if (!built.ok) {
+    window.alert(built.error);
+    return;
+  }
+  const paper = store.createExamPaper(built.paper);
+  startExamAttempt(paper);
+}
+
+/** 开考（或从记录里再做同一张卷子）：题目与选项顺序完全按卷子来 */
+function startExamAttempt(paper, resume = null) {
+  const session = new ExamSession(paper, bank.questions, {
+    startedAt: resume?.startedAt || Date.now(),
+    index: resume?.index ?? 0,
+    selections: resume?.answers ?? {},
+  });
+  mountExam(session, paper);
+}
+
+function mountExam(session, paper) {
+  document.body.classList.add('quiz-on');
+  store.setExamDraft({
+    paperId: paper.id,
+    startedAt: session.startedAt,
+    index: session.index,
+    answers: session.exportSelections(),
+  });
+  screen.replaceChildren(
+    renderExamView({
+      session,
+      paper,
+      subjectLabel,
+      onProgress: (progress) => {
+        store.setExamDraft({
+          paperId: paper.id,
+          startedAt: session.startedAt,
+          index: progress.index,
+          answers: progress.answers,
+        });
+      },
+      onSubmit: (finishedSession, meta) => finishExam(finishedSession, paper, meta?.timedOut),
+      onAbandon: () => {
+        store.clearExamDraft();
+        showHome();
+      },
+    }),
+  );
+  whale.refresh();
+  window.scrollTo({ top: 0 });
+}
+
+/** 刷新/重开后还在考：草稿未过期就接着考；已过 2 小时直接按超时交卷 */
+function tryResumeExam() {
+  const draft = store.getExamDraft();
+  if (!draft) return false;
+  const paper = store.getPaper(draft.paperId);
+  if (!paper) {
+    store.clearExamDraft();
+    return false;
+  }
+  const expired = Date.now() >= (draft.startedAt || 0) + EXAM_DURATION_MS;
+  const session = new ExamSession(paper, bank.questions, {
+    startedAt: draft.startedAt,
+    index: draft.index,
+    selections: draft.answers,
+  });
+  if (expired) {
+    finishExam(session, paper, true);
+  } else {
+    mountExam(session, paper);
+  }
+  return true;
+}
+
+function finishExam(session, paper, timedOut) {
+  document.body.classList.remove('quiz-on');
+  const attempt = session.grade({ timedOut: !!timedOut });
+  store.addExamAttempt(paper.id, attempt);
+  store.applyExamOutcome(attempt.records);
+  store.clearExamDraft();
+  whale.refresh();
+  const fresh = freshPaper(paper);
+  const index = Math.max(0, (fresh.attempts ?? []).length - 1);
+  showExamAttempt(fresh, index);
+}
+
+function showPaperRecord(paper) {
+  const fresh = freshPaper(paper);
+  document.body.classList.remove('quiz-on');
+  screen.replaceChildren(
+    renderPaperRecord({
+      paper: fresh,
+      subjectLabel,
+      onBack: showHome,
+      onRedo: () => startExamAttempt(fresh),
+      onOpenAttempt: (index) => showExamAttempt(fresh, index),
+    }),
+  );
+  window.scrollTo({ top: 0 });
+}
+
+function showExamAttempt(paper, index) {
+  const fresh = freshPaper(paper);
+  const attempts = fresh.attempts ?? [];
+  const attempt = attempts[index];
+  if (!attempt) {
+    showPaperRecord(fresh);
+    return;
+  }
+  document.body.classList.remove('quiz-on');
+  screen.replaceChildren(
+    renderExamAttempt({
+      paper: fresh,
+      attempt,
+      attemptIndex: index,
+      questions: bank.questions,
+      subjectLabel,
+      onBack: () => showPaperRecord(fresh),
+      onRedo: () => startExamAttempt(fresh),
+    }),
+  );
+  window.scrollTo({ top: 0 });
 }
 
 footDisplay?.addEventListener('click', () => openDisplayPanel());
