@@ -3,6 +3,7 @@
 import { el, formatDuration, formatTime } from './dom.js';
 import { EXAM_TOTAL } from '../exam-engine.js';
 import { createAnswerSheet } from './answer-sheet.js';
+import { buildAskText, copyText } from './quiz-view.js';
 
 function buildItems(paper, questions) {
   const byId = new Map((questions ?? []).map((q) => [q.id, q]));
@@ -210,6 +211,30 @@ export function renderExamAttempt({
         )
       : el('div', { class: 'tiny muted' }, '选项缺失');
 
+    const askBtn = el(
+      'button',
+      { class: 'btn btn-ask', type: 'button', title: '把这道题复制下来，粘到和阿鲸的聊天里问' },
+      '问阿鲸',
+    );
+    askBtn.addEventListener('click', async () => {
+      const ok = await copyText(
+        buildAskText(
+          item,
+          {
+            pickedLetters: rec.selected?.join('') ?? '',
+            correctLetters: rec.correctIds?.join('') ?? '',
+          },
+          subjectLabel?.(item.subject) ?? '',
+        ),
+      );
+      askBtn.textContent = ok ? '已复制 ✓' : '复制失败';
+      askBtn.classList.toggle('ok', ok);
+      window.setTimeout(() => {
+        askBtn.textContent = '问阿鲸';
+        askBtn.classList.remove('ok');
+      }, 1800);
+    });
+
     return el(
       'section',
       { class: 'card question exam-question review-question' },
@@ -239,6 +264,7 @@ export function renderExamAttempt({
             el('div', { class: 'explain-body' }, item.explain),
           )
         : el('div', { class: 'tiny muted' }, '暂无解析'),
+      el('div', { class: 'ask-row' }, askBtn),
     );
   }
 
