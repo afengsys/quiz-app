@@ -1,4 +1,4 @@
-const CACHE = 'quiz-v12';
+const CACHE = 'quiz-v13';
 
 // questions.json 有 3.7MB，不预缓存；第一次联网打开时会由 fetch 事件自动存进缓存
 const ASSETS = [
@@ -9,6 +9,7 @@ const ASSETS = [
   'src/main.js',
   'src/data-loader.js',
   'src/quiz-engine.js',
+  'src/exam-engine.js',
   'src/storage.js',
   'src/sync.js',
   'src/ui/dom.js',
@@ -19,6 +20,10 @@ const ASSETS = [
   'src/ui/result-view.js',
   'src/ui/setup-view.js',
   'src/ui/study-view.js',
+  'src/ui/answer-sheet.js',
+  'src/ui/exam-setup-view.js',
+  'src/ui/exam-view.js',
+  'src/ui/exam-record-view.js',
   'src/ui/whale.js',
   'data/outline.json',
   'data/outline.mks.json',
